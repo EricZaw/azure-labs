@@ -38,3 +38,5 @@ resource "azurerm_linux_virtual_machine" "app01" {
 
   boot_diagnostics {} # managed storage, as in Week 1
 }
+# No auto-shutdown: Microsoft.DevTestLab/schedules is not offered in southeastasia3.
+# Destroy the lab the same day instead.

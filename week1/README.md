@@ -19,9 +19,28 @@ This week you open a protected Azure account, cover the first AZ-900 domain, and
 - [ ] Free account active, MFA on, budget alerts at 50% and 90% confirmed by email
 - [ ] Cloud concepts path complete (all 3 modules ticked on Learn)
 - [ ] Architecture path: core components and networking modules complete
-- [ ] Lab screenshot of IP flow verify saved (one Allow, one Deny)
-- [ ] Resource group `rg-wk1-lab` deleted and verified gone
+- [x] IP flow verify results recorded (one Allow, two Deny)
+- [x] Resource group `rg-wk1-lab` deleted and verified gone
 - [ ] Azure-to-Cisco notes written in your own words
+
+## Results
+
+The lab was completed on 14 December 2026 in **Southeast Asia** (Singapore), on the second attempt: the first build landed in Malaysia West by mistake and was deleted. All three tests matched the expected results, and `rg-wk1-lab` was deleted the same day. The same lab was rebuilt as Terraform code in [Week 2](../week2/README.md); both guides are in [github.com/EricZaw/azure-labs](https://github.com/EricZaw/azure-labs).
+
+| Test (inbound to `vm-app01`, 10.10.2.4) | Result | Matching rule |
+| --- | --- | --- |
+| Web tier 10.10.1.4 to TCP 8080 | Access allowed | `allow-web-to-app-8080` (100) |
+| Other VNet host 10.10.3.10 to TCP 8080 | Access denied | `deny-vnet-in` (4000) |
+| Internet 203.0.113.10 to TCP 443 | Access denied | `DenyAllInBound` (65500) |
+
+What went differently from the plan, and the fix now written into the steps below:
+
+- **Wrong region.** Malaysia West sits next to Southeast Asia in the dropdown. A VM can only join a VNet in its own region, and existing VNets and NSGs can’t be moved, so the fix was deleting the resource group and rebuilding from 3a.
+- **VM size blocked.** The free subscription returned `NotAvailableForSubscription` for some sizes; 3d now lists three free sizes to try in order.
+- **The offer type isn’t in the Subscriptions list.** Open the subscription itself to see **Offer** (step 1a).
+- **Portal warnings on `deny-vnet-in`** about blocking VirtualNetwork and AzureLoadBalancer traffic are expected for this design (step 3c).
+- **IP flow verify did nothing** until every field, including Local IP, was filled; the result appears below the button.
+- **Deleting every resource group also deleted `NetworkWatcherRG`.** Azure recreated Network Watcher automatically with a new name; it’s free and should be left alone.
 
 ## Step 1: Account, MFA and a USD 5 budget
 
@@ -32,7 +51,7 @@ The free account gives USD 200 credit for 30 days plus 12 months of free amounts
 1. Open [Azure free account](https://azure.microsoft.com/en-us/pricing/purchase-options/azure-account) and select **Try Azure for free**.
 2. Sign in with a personal Microsoft account (outlook.com or Gmail-backed). Create one if needed.
 3. Verify by phone, then add a card for identity check. You are not charged under the free offer's spending protection.
-4. When finished, open the [Azure portal](https://portal.azure.com). Search **Subscriptions** and confirm you see one named **Azure subscription 1** (or similar) with offer *Free Trial*.
+4. When finished, open the [Azure portal](https://portal.azure.com). Search **Subscriptions** and click your subscription’s name (usually **Azure subscription 1**). On **Overview**, the **Offer** field in the Essentials box should say **Free Trial** (sometimes shown as Azure Free Account). The Subscriptions list itself doesn’t show the offer.
 5. Note the date: the USD 200 credit ends 30 days from today. Do not click **Upgrade** unless you decide to later.
 
 **1b. Turn on MFA**
@@ -160,6 +179,8 @@ Key gotcha for a Cisco person: every NSG has a default rule **AllowVnetInBound**
    | Action | Allow | **Deny** |
    | Priority | `100` | `4000` |
    | Name | `allow-web-to-app-8080` | `deny-vnet-in` |
+
+   When you save `deny-vnet-in`, the portal warns that it denies VirtualNetwork and AzureLoadBalancer traffic. Both are expected: blocking other VNet hosts is the point, and this lab has no load balancer. Click **Add**.
 5. `nsg-app` > **Subnets** > **+ Associate** > `vnet-wk1` / `snet-app` > **OK**.
 6. Look at the **Inbound security rules** list on each NSG and note the three defaults: AllowVnetInBound 65000, AllowAzureLoadBalancerInBound 65001, DenyAllInBound 65500. Also note there is no rule for return traffic: NSGs are stateful. Reference: [NSG portal tutorial](https://learn.microsoft.com/en-us/azure/virtual-network/tutorial-filter-network-traffic).
 
@@ -185,7 +206,7 @@ Key gotcha for a Cisco person: every NSG has a default rule **AllowVnetInBound**
 
 **3e. Prove it with IP flow verify** (15 min)
 
-Network Watcher is turned on automatically in a region when you create the VNet, inside a resource group called `NetworkWatcherRG`. Leave that group alone, it costs nothing. The VM must be **Running** to appear in the list ([IP flow verify quickstart](https://learn.microsoft.com/en-us/azure/network-watcher/diagnose-vm-network-traffic-filtering-problem)).
+Network Watcher is turned on automatically in a region when you create the VNet, inside a resource group called `NetworkWatcherRG`. Leave that group alone, it costs nothing. If it ever gets deleted, check **Network Watcher** > **Overview** that your region shows as enabled; Azure may recreate it with a numbered name, which is fine. The VM must be **Running** to appear in the list ([IP flow verify quickstart](https://learn.microsoft.com/en-us/azure/network-watcher/diagnose-vm-network-traffic-filtering-problem)).
 
 1. Portal search: **Network Watcher** > under **Network diagnostic tools** select **IP flow verify**.
 2. Target: Virtual machine `vm-app01`, Network interface `vm-app01xxx`.
@@ -209,6 +230,8 @@ Optional stretch: temporarily delete `deny-vnet-in`, re-run test 2, and watch it
 2. Tick **Apply force delete for selected Virtual machines and Virtual machine scale sets**, type `rg-wk1-lab` to confirm, **Delete**.
 3. After about 5 minutes, check **All resources** shows nothing from `rg-wk1-lab`. Only `NetworkWatcherRG` should remain, and it is free.
 4. Next day, check **Cost Management > Cost analysis** to confirm the spend stayed in cents.
+
+Can’t see **Delete resource group**? On a narrow window it hides under **...** at the end of the toolbar; you can also use **...** at the end of the row in the Resource groups list. Delete only `rg-wk1-lab`, not `NetworkWatcherRG`.
 
 ## Step 4: Azure-to-Cisco mapping notes
 

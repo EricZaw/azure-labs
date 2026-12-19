@@ -21,10 +21,32 @@ The region policy is a direct fix for last week's Malaysia West mix-up: after th
 
 - [ ] Week 1 Cisco notes written, practice assessment taken once
 - [ ] Learn modules in Step 2 complete
-- [ ] `terraform apply` builds the lab, IP flow verify gives the same 3 results as Week 1 (from the CLI this time), `terraform destroy` removes it
-- [ ] Lab code pushed to a GitHub repo `azure-labs` with a README and your Week 1 and Week 2 screenshots
-- [ ] Region policy proven: a test resource in Malaysia West is refused
-- [ ] Reader role assigned and removed, with a screenshot of the access check
+- [x] `terraform apply` builds the lab, IP flow verify gives the same 3 results as Week 1 (from the CLI this time), `terraform destroy` removes it
+- [x] Lab code pushed to a GitHub repo `azure-labs` with a README and both lab guides
+- [x] Region policy proven: a test resource in Malaysia West is refused
+- [x] Reader role assigned, confirmed in Check access, then removed
+
+## Results
+
+The lab and guardrails were completed on 19 December 2026, in **Southeast Asia 3** (`southeastasia3`, Johor, Malaysia) rather than Southeast Asia, on a Windows PC. Terraform built 13 resources, the three tests matched Week 1, and the lab was destroyed the same day. Code and both guides are in [github.com/EricZaw/azure-labs](https://github.com/EricZaw/azure-labs).
+
+| Check | Result |
+| --- | --- |
+| `terraform apply` | 13 resources created; VM `vm-app01` at `10.10.2.4` |
+| Test 1: web tier to app, TCP 8080 | Allow, `allow-web-to-app-8080` |
+| Test 2: other VNet host to app, TCP 8080 | Deny, `deny-vnet-in` |
+| Test 3: internet to app, TCP 443 | Deny, `DenyAllInBound` |
+| `terraform destroy` | `az group exists -n rg-wk2-lab` returned `false` |
+| Allowed locations policy | Resource outside Southeast Asia 3 refused |
+| RBAC Reader on a resource group | Assigned, confirmed, removed |
+
+What went differently from the plan, and the fix now written into the steps below:
+
+- **VM auto-shutdown isn’t offered in Southeast Asia 3** (`Microsoft.DevTestLab/schedules`, error `LocationNotAvailableForResourceType`). The shutdown block was removed from `vm.tf`, so destroying the lab the same day is the only safety net there.
+- **`terraform plan` said “No changes” on the first run** because the `.tf` files weren’t saved in the folder Terraform was run from. A real first plan shows `Installing hashicorp/azurerm` during `init` and **Plan: 13 to add**.
+- **The `.gitignore` lines were typed as commands** in PowerShell. Step 3b now writes the file with one command.
+- **Git took the example email** from the doc. Step 3b now uses a placeholder that must be replaced.
+- **The Network Watcher is named `NetworkWatcher_southeastasia3`.** That name is the region’s, not a zone.
 
 ## Step 1: Close out Week 1
 
@@ -94,7 +116,7 @@ az provider register --namespace Microsoft.DevTestLab
 az provider list --query "[?namespace=='Microsoft.Network' || namespace=='Microsoft.Compute' || namespace=='Microsoft.DevTestLab'].{ns:namespace, state:registrationState}" -o table
 ```
 
-`Microsoft.DevTestLab` is what runs VM auto-shutdown.
+`Microsoft.DevTestLab` runs VM auto-shutdown. The Southeast Asia 3 code doesn’t use it, but registering it does no harm.
 
 **3b. Make a folder, a Git repo and an SSH key** (10 min)
 
@@ -310,17 +332,8 @@ resource "azurerm_linux_virtual_machine" "app01" {
   boot_diagnostics {} # managed storage, as in Week 1
 }
 
-resource "azurerm_dev_test_global_vm_shutdown_schedule" "app01" {
-  virtual_machine_id    = azurerm_linux_virtual_machine.app01.id
-  location              = azurerm_resource_group.lab.location
-  enabled               = true
-  daily_recurrence_time = "2300"
-  timezone              = "Singapore Standard Time"
-
-  notification_settings {
-    enabled = false
-  }
-}
+# No auto-shutdown: Microsoft.DevTestLab/schedules is not offered in southeastasia3.
+# Destroy the lab the same day instead.
 ```
 
 `outputs.tf` prints what the tests need:
@@ -345,7 +358,9 @@ terraform validate   # catches typos before Azure sees anything
 terraform plan -out wk2.tfplan
 ```
 
-Read the plan before you apply. It should end with **Plan: 14 to add (13 in Southeast Asia 3), 0 to change, 0 to destroy**, and every `location` should say `southeastasia3`. If it wants to destroy anything, stop: you are pointed at the wrong folder or subscription.
+During `init` you should see `Installing hashicorp/azurerm v5...`. If you don’t, and `plan` says **No changes**, Terraform can’t see your code: run `dir` and check for the five `.tf` files with sizes above 0, saved in this folder (not `network.tf.txt`, not unsaved in VS Code).
+
+Read the plan before you apply. It should end with **Plan: 13 to add, 0 to change, 0 to destroy**, and every `location` should say `southeastasia3`. If it wants to destroy anything, stop: you are pointed at the wrong folder or subscription.
 
 ```bash
 terraform apply wk2.tfplan
@@ -358,16 +373,30 @@ terraform plan -var vm_size=Standard_B1s -out wk2.tfplan
 terraform apply wk2.tfplan
 ```
 
-**Southeast Asia 3 note:** VM auto-shutdown (`Microsoft.DevTestLab/schedules`) is not offered in `southeastasia3` yet, so apply fails on the last resource with `LocationNotAvailableForResourceType`. Delete the whole `azurerm_dev_test_global_vm_shutdown_schedule` block from `vm.tf`, then run `terraform plan -out wk2.tfplan` and `terraform apply wk2.tfplan` again; the other 13 resources are already built and stay. Without auto-shutdown, `terraform destroy` the same day is your only safety net, so don’t skip 3g.
+**Auto-shutdown and Southeast Asia 3:** the code has no shutdown schedule because `Microsoft.DevTestLab/schedules` is not offered in `southeastasia3` (apply fails with `LocationNotAvailableForResourceType`). If you run this lab in `southeastasia` instead, you can add the schedule back to `vm.tf`:
+
+```hcl
+resource "azurerm_dev_test_global_vm_shutdown_schedule" "app01" {
+  virtual_machine_id    = azurerm_linux_virtual_machine.app01.id
+  location              = azurerm_resource_group.lab.location
+  enabled               = true
+  daily_recurrence_time = "2300"
+  timezone              = "Singapore Standard Time"
+
+  notification_settings {
+    enabled = false
+  }
+}
+```
 
 **3e. Run the three tests from the CLI** (10 min)
 
 Same tests as Week 1, same expected results. Network Watcher must exist in Southeast Asia 3; yours is `NetworkWatcher_southeastasia3`. Check with `az network watcher list -o table`.
 
-```bash
-az network watcher test-ip-flow -g rg-wk2-lab --vm vm-app01 --direction Inbound --protocol TCP --local 10.10.2.4:8080 --remote 10.10.1.4:50000 -o table
-az network watcher test-ip-flow -g rg-wk2-lab --vm vm-app01 --direction Inbound --protocol TCP --local 10.10.2.4:8080 --remote 10.10.3.10:50000 -o table
-az network watcher test-ip-flow -g rg-wk2-lab --vm vm-app01 --direction Inbound --protocol TCP --local 10.10.2.4:443 --remote 203.0.113.10:50000 -o table
+```powershell
+az network watcher test-ip-flow -g rg-wk2-lab --vm vm-app01 --direction Inbound --protocol TCP --local 10.10.2.4:8080 --remote 10.10.1.4:50000 -o table | Tee-Object wk2-ipflow.txt
+az network watcher test-ip-flow -g rg-wk2-lab --vm vm-app01 --direction Inbound --protocol TCP --local 10.10.2.4:8080 --remote 10.10.3.10:50000 -o table | Tee-Object -Append wk2-ipflow.txt
+az network watcher test-ip-flow -g rg-wk2-lab --vm vm-app01 --direction Inbound --protocol TCP --local 10.10.2.4:443 --remote 203.0.113.10:50000 -o table | Tee-Object -Append wk2-ipflow.txt
 ```
 
 | Test | Expected access | Expected rule |
@@ -376,7 +405,7 @@ az network watcher test-ip-flow -g rg-wk2-lab --vm vm-app01 --direction Inbound 
 | Other VNet host to app | Deny | `deny-vnet-in` |
 | Internet to app | Deny | `DenyAllInBound` |
 
-Save the terminal output as `wk2-ipflow.txt`. Text you can diff later is better evidence than screenshots.
+Each test takes 10 to 30 seconds. `Tee-Object` shows the result and also saves it to `wk2-ipflow.txt`: text you can commit and diff later is better evidence than screenshots.
 
 **3f. See drift, the reason teams use code** (10 min, optional but worth it)
 
@@ -391,19 +420,21 @@ terraform destroy    # type yes; about 5 minutes
 az group exists -n rg-wk2-lab    # should print false
 ```
 
-Then save the code to GitHub. Create an empty repo `azure-labs` on github.com first, then:
+Then save the code to GitHub. First create an empty repo on github.com: **+** > **New repository**, name `azure-labs`, and leave **Add a README** and **.gitignore** unticked (an extra file makes the first push fail). Check `git config --global user.email` shows your real GitHub email, then run these one at a time:
 
 ```bash
 cd ~/azure-labs
 git status           # must not list any .tfstate file
-git add .gitignore wk2-terraform/*.tf
+git add .gitignore wk2-terraform/*.tf wk2-terraform/wk2-ipflow.txt
 git commit -m "Week 2: Week 1 two-tier VNet lab as Terraform"
 git branch -M main
 git remote add origin https://github.com/EricZaw/azure-labs.git
 git push -u origin main
 ```
 
-Add a srt `README.md` saying what the lab builds, the three test results, and your Week 1 screenshots. That repo is the start of your cloud networking portfolio.
+At `git push` a browser window from Git Credential Manager asks you to sign in to GitHub; approve it once and Windows remembers it. If you see `remote origin already exists`, run `git remote set-url origin https://github.com/EricZaw/azure-labs.git`; if the push is `rejected ... fetch first`, the repo was created with a README: `git pull origin main --allow-unrelated-histories`, then push again.
+
+The repo now also holds a front-page `README.md` and both weekly guides under `week1/` and `week2/`. Run `git pull` in `~\azure-labs` before your next push.
 
 ## Step 4: Guardrails in the portal
 
@@ -438,7 +469,7 @@ What this teaches: RBAC is who can do what, at which scope, and it inherits down
 
 Only one thing this week costs money: the Terraform VM, for the hour it runs. Everything else (policy, RBAC, Entra users, empty resource groups, NSGs, VNets) is free.
 
-- **Destroy the same day.** `terraform destroy` then `az group exists -n rg-wk2-lab` must print `false`.
+- **Destroy the same day.** `terraform destroy` then `az group exists -n rg-wk2-lab` must print `false`. In Southeast Asia 3 there is no auto-shutdown, so this is the only safety net.
 - **Never commit state.** The `.gitignore` in 3b keeps `.tfstate` out of GitHub; check `git status` before every push.
 - **Free credit ends 30 days after sign-up.** Check the exact date at **Cost Management** > **Credits**, or the subscription's Overview page, and put it in your calendar. Week 3 starts with that decision: stay on the free services only, or upgrade to pay-as-you-go with the USD 5 budget as your alarm.
 - **Cost check the day after the lab**, as in Week 1.
@@ -457,4 +488,4 @@ Only one thing this week costs money: the Terraform VM, for the hour it runs. Ev
 | RBAC | [What is Azure RBAC](https://learn.microsoft.com/en-us/azure/role-based-access-control/overview) |
 | Week 1 | [Week 1: Azure setup and first VNet lab](../week1/README.md) |
 
-Versions and module names checked on 15 December 2026. The Terraform code was checked against the AzureRM 5.x resource documentation but not run here; if `terraform validate` reports an error, send it over.
+Versions and module names checked on 15 December 2026. The Terraform code ran successfully on 19 December 2026 in Southeast Asia 3 with the AzureRM 5.x provider. Code and guides: [github.com/EricZaw/azure-labs](https://github.com/EricZaw/azure-labs).

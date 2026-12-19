@@ -17,7 +17,7 @@ One VNet with a web and an app subnet. The app subnet only accepts TCP 8080 from
 | Other VNet host 10.10.3.10 → TCP 8080 | Deny | `deny-vnet-in` (4000) |
 | Internet 203.0.113.10 → TCP 443 | Deny | `DenyAllInBound` (65500) |
 
-Week 1 ran in Southeast Asia (Singapore); Week 2 in Southeast Asia 3 (Johor, Malaysia).
+Week 1 ran in Southeast Asia (Singapore); Week 2 in Southeast Asia 3 (Johor, Malaysia). Week 2 also added an **Allowed locations** policy (only Southeast Asia 3; a resource elsewhere was refused) and an **RBAC Reader** assignment on a resource group, confirmed with Check access and removed.
 
 ## Run the Week 2 code
 
@@ -39,4 +39,6 @@ Needs an SSH public key at `~/.ssh/azure_lab.pub`. The VM is free-tier sized; de
 - Check the **Region** field on every resource: a VM can only join a VNet in the same region.
 - Free accounts can block specific VM sizes per region (`NotAvailableForSubscription`); try another free-tier size.
 - VM auto-shutdown (`Microsoft.DevTestLab/schedules`) is not yet offered in Southeast Asia 3, so the Week 2 code leaves it out.
+- `terraform plan` saying "No changes" on a first run means Terraform can't see your `.tf` files.
+- Azure Policy **Allowed locations** checks resources, not resource groups; RBAC controls who can act, Policy controls what can exist.
 - Terraform state is never committed (see `.gitignore`).
